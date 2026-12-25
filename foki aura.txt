@@ -1,0 +1,1824 @@
+--==================================================
+-- SCRIPT: BY FOKI
+-- FOKI AURA LOADER
+-- самый пиздатый скрипт для загрузки аур в роблокс
+-- system: sevices, config, logger, ui helpers
+--==================================================
+
+--==================================================
+-- 1. SERVICES
+--==================================================
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local GuiService = game:GetService("GuiService")
+local TweenService = game:GetService("TweenService")
+local TextService = game:GetService("TextService")
+
+--==================================================
+-- 2. CONFIG
+--==================================================
+
+local CONFIG = {
+    GuiName = "SimpleAuraLoader",
+    Width = 350,
+
+    -- false = оригинальные цвета ауры, пока не тронешь колор пикер.
+    ApplyColorByDefault = false,
+
+    DefaultHue = 0.75,
+    DefaultSaturation = 1,
+    DefaultBrightness = 1,
+
+    -- ID декали для иконок кнопок.
+    Icons = {
+        Folder = "94146040964734",
+        Copy = "127432616690732",
+        Palette = "90417787326719",
+        Eye = "72508339822054",
+        Menu = "87717854164516",
+        Load = "121039915455662",
+        Delete = "72441353857818",
+        Info = "112918735058780",
+    },
+
+    -- Цвета интерфейса.
+    Colors = {
+        Background = Color3.fromRGB(0, 0, 0),
+        Surface = Color3.fromRGB(0, 0, 0),
+        Stroke = Color3.fromRGB(35, 35, 35),
+        StrokeActive = Color3.fromRGB(110, 110, 110),
+        Text = Color3.fromRGB(245, 245, 245),
+        Muted = Color3.fromRGB(245, 245, 245),
+        Success = Color3.fromRGB(90, 220, 130),
+        Error = Color3.fromRGB(235, 80, 80),
+    },
+
+    -- Предустановленные ауры, которые можно выбрать в браузере.
+    Auras = {
+        { "Angel", "98817877173339" },
+        { "Horn", "75177102426533" },
+        { "Violet Aura", "74893448537921" },
+        { "Halo", "118142384623560" },
+        { "Sakura", "92744645717988" },
+        { "Violet 2", "126946453547787" },
+        { "Angel 2", "97658130917593" },
+        { "Starlight", "134645216613107" },
+        { "Heavenly", "139300897520961" },
+        { "Ribbon", "132069507632161" },
+        { "Sakura 2", "81755778619404" },
+        { "Wind", "80694081850877" },
+        { "Flow", "119913533725648" },
+        { "Star", "73754563740680" },
+        { "Lightning", "92710653845209" },
+        { "Demon", "132599296220865" },
+        { "Energy", "137709898506414" },
+        { "Gravity", "98227449689946" },
+        { "Sceleton", "129465534368363" },
+        { "Shtorm", "139522666853077" },
+        { "Glory", "85639437175517" },
+    },
+}
+
+local COLORS = CONFIG.Colors
+local WIDTH = CONFIG.Width
+local MAIN_HEIGHT = 148
+local PANEL_GAP = 8
+local BUTTON_GAP = 8
+local BUTTON_COUNT = 5
+
+--==================================================
+-- 3. LOGGER / SAFE CALLS
+--==================================================
+
+local LOG_PREFIX = "[AuraLoader]"
+
+local Log = {}
+
+function Log.info(...)
+    print(LOG_PREFIX, ...)
+end
+
+function Log.warn(...)
+    warn(LOG_PREFIX, ...)
+end
+
+function Log.error(message)
+    task.spawn(error, LOG_PREFIX .. " [ERROR] " .. tostring(message), 0)
+end
+
+local function safeCall(label, fn, ...)
+    local results = table.pack(xpcall(fn, function(err)
+        return debug.traceback(tostring(err), 2)
+    end, ...))
+
+    if not results[1] then
+        Log.error(label .. " failed: " .. tostring(results[2]))
+        return false
+    end
+
+    return true, table.unpack(results, 2, results.n)
+end
+
+local connections = {}
+
+local function connect(signal, label, handler)
+    local connection = signal:Connect(function(...)
+        safeCall(label, handler, ...)
+    end)
+
+    table.insert(connections, connection)
+
+    return connection
+end
+
+local function disconnectAll()
+    for _, connection in ipairs(connections) do
+        pcall(function()
+            connection:Disconnect()
+        end)
+    end
+
+    table.clear(connections)
+end
+
+--==================================================
+-- 4. UI HELPERS 
+--==================================================
+
+local function create(className, props, children)
+    local instance = Instance.new(className)
+
+    for key, value in pairs(props or {}) do
+        if key ~= "Parent" then
+            local ok, err = pcall(function()
+                instance[key] = value
+            end)
+
+            if not ok then
+                Log.error(
+                    "Cannot set " .. className .. "." .. tostring(key) .. ": " .. tostring(err)
+                )
+            end
+        end
+    end
+
+    for _, child in ipairs(children or {}) do
+        child.Parent = instance
+    end
+
+    if props and props.Parent then
+        instance.Parent = props.Parent
+    end
+
+    return instance
+end
+
+local function corner(radius)
+    return create("UICorner", { CornerRadius = UDim.new(0, radius) })
+end
+
+local function stroke(color, thickness)
+    return create("UIStroke", {
+        Color = color,
+        Thickness = thickness or 1,
+    })
+end
+
+local function tween(instance, props, duration, style, direction)
+    local info = TweenInfo.new(
+        duration or 0.2,
+        style or Enum.EasingStyle.Quad,
+        direction or Enum.EasingDirection.Out
+    )
+
+    local t = TweenService:Create(instance, info, props)
+    t:Play()
+
+    return t
+end
+
+local function addHover(button)
+    local buttonStroke = button:FindFirstChildOfClass("UIStroke")
+
+    if not buttonStroke then
+        return
+    end
+
+    connect(button.MouseEnter, "Hover.Enter", function()
+        tween(buttonStroke, { Color = COLORS.StrokeActive }, 0.15)
+    end)
+
+    connect(button.MouseLeave, "Hover.Leave", function()
+        local color = button:GetAttribute("Active") and COLORS.StrokeActive or COLORS.Stroke
+
+        tween(buttonStroke, { Color = color }, 0.15)
+    end)
+end
+
+local function toHex(color)
+    return string.format(
+        "#%02X%02X%02X",
+        math.round(color.R * 255),
+        math.round(color.G * 255),
+        math.round(color.B * 255)
+    )
+end
+
+local function findClipboard()
+    if typeof(setclipboard) == "function" then
+        return setclipboard
+    end
+
+    if typeof(toclipboard) == "function" then
+        return toclipboard
+    end
+
+    return nil
+end
+
+local clipboardFn = findClipboard()
+
+--==================================================
+-- ICONS
+--==================================================
+
+local iconUrls = {}
+local iconTargets = {}
+
+local function iconUrl(id)
+    return iconUrls[id] or ("rbxassetid://" .. id)
+end
+
+local function registerIcon(object, id, fallbackText, fallbackSize)
+    local fallback = create("TextLabel", {
+        Name = "IconFallback",
+        Size = UDim2.fromOffset(90, 20),
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        BackgroundTransparency = 1,
+        Text = fallbackText,
+        TextSize = fallbackSize or 12,
+        Font = Enum.Font.GothamBold,
+        TextColor3 = COLORS.Text,
+        Visible = false,
+        Parent = object,
+    })
+
+    local target = { object = object, id = id, fallback = fallback }
+
+    object.Image = iconUrl(id)
+    table.insert(iconTargets, target)
+
+    return target
+end
+
+local function refreshIcon(target)
+    target.object.Image = iconUrl(target.id)
+end
+
+local function resolveIconId(id)
+    if iconUrls[id] ~= nil then
+        return
+    end
+
+    if typeof(game.GetObjects) ~= "function" then
+        iconUrls[id] = false
+        return
+    end
+
+    local ok, result = pcall(function()
+        return game:GetObjects("rbxassetid://" .. id)
+    end)
+
+    if not ok or type(result) ~= "table" or not result[1] then
+        Log.warn("Icon asset could not be loaded:", id, ok and "(empty)" or tostring(result))
+        iconUrls[id] = false
+        return
+    end
+
+    local object = result[1]
+    local texture = nil
+
+    if object:IsA("Decal") or object:IsA("Texture") then
+        texture = object.Texture
+    elseif object:IsA("ImageLabel") or object:IsA("ImageButton") then
+        texture = object.Image
+    else
+        local found = object:FindFirstChildWhichIsA("Decal", true)
+            or object:FindFirstChildWhichIsA("Texture", true)
+
+        if found then
+            texture = found.Texture
+        end
+    end
+
+    if texture and texture ~= "" then
+        iconUrls[id] = texture
+        Log.info("Icon resolved:", id, "->", texture)
+    else
+        iconUrls[id] = false
+        Log.warn("Icon asset has no image:", id)
+    end
+end
+
+local function resolveAllIcons()
+    task.spawn(function()
+        for _, id in pairs(CONFIG.Icons) do
+            safeCall("resolveIcon " .. id, resolveIconId, id)
+        end
+
+        for _, target in ipairs(iconTargets) do
+            refreshIcon(target)
+        end
+
+        task.wait(2.5)
+
+        for _, target in ipairs(iconTargets) do
+            if target.object.Parent then
+                local loaded = target.object.IsLoaded
+
+                target.fallback.Visible = not loaded
+
+                if not loaded then
+                    Log.warn("Icon not displayed, using text fallback. Asset ID:", target.id)
+                end
+            end
+        end
+    end)
+end
+
+--==================================================
+-- 5. STATE
+--==================================================
+
+local player = Players.LocalPlayer
+
+if not player then
+    Log.error("Aura Loader must run as a LocalScript")
+    return
+end
+
+local playerGui = player:WaitForChild("PlayerGui", 10)
+
+if not playerGui then
+    Log.error("PlayerGui not found")
+    return
+end
+
+--==================================================
+-- 5.1 GUI HOST
+--==================================================
+
+local function canParentTo(host)
+    if typeof(host) ~= "Instance" then
+        return false
+    end
+
+    local ok = pcall(function()
+        local probe = Instance.new("Folder")
+        probe.Name = CONFIG.GuiName .. "_Probe"
+        probe.Parent = host
+        probe:Destroy()
+    end)
+
+    return ok
+end
+
+local function getGuiParent()
+    if typeof(gethui) == "function" then
+        local ok, host = pcall(gethui)
+
+        if ok and canParentTo(host) then
+            return host
+        end
+    end
+
+    local ok, coreGui = pcall(function()
+        return game:GetService("CoreGui")
+    end)
+
+    if ok and canParentTo(coreGui) then
+        return coreGui
+    end
+
+    return playerGui
+end
+
+local guiParent = getGuiParent()
+
+local state = {
+    hue = CONFIG.DefaultHue,
+    saturation = CONFIG.DefaultSaturation,
+    brightness = CONFIG.DefaultBrightness,
+    colorOverride = CONFIG.ApplyColorByDefault,
+
+    activePicker = nil,
+    hidden = false,
+    loading = false,
+    currentAuraId = nil,
+}
+
+local selectedColor = Color3.fromHSV(state.hue, state.saturation, state.brightness)
+
+local auraCache = {}
+local appliedObjects = {}
+local originalEnabled = setmetatable({}, { __mode = "k" })
+
+local function destroyOldGui(host)
+    if typeof(host) ~= "Instance" then
+        return
+    end
+
+    pcall(function()
+        local old = host:FindFirstChild(CONFIG.GuiName)
+
+        if old then
+            old:Destroy()
+        end
+    end)
+end
+
+do
+    destroyOldGui(playerGui)
+    destroyOldGui(guiParent)
+
+    pcall(function()
+        destroyOldGui(game:GetService("CoreGui"))
+    end)
+
+    if typeof(gethui) == "function" then
+        pcall(function()
+            destroyOldGui(gethui())
+        end)
+    end
+end
+
+--==================================================
+-- 6. BUILD UI
+--==================================================
+
+local gui = create("ScreenGui", {
+    Name = CONFIG.GuiName,
+    ResetOnSpawn = false,
+    DisplayOrder = 20,
+    Parent = guiParent,
+})
+
+local root = create("Frame", {
+    Name = "Root",
+    Size = UDim2.fromOffset(WIDTH, MAIN_HEIGHT),
+    Position = UDim2.new(0.5, -WIDTH / 2, 0.5, -MAIN_HEIGHT / 2),
+    BackgroundTransparency = 1,
+    Parent = gui,
+})
+
+local main = create("Frame", {
+    Name = "Main",
+    Size = UDim2.fromScale(1, 1),
+    BackgroundColor3 = COLORS.Background,
+    BorderSizePixel = 0,
+    ZIndex = 2,
+    Parent = root,
+}, {
+    corner(12),
+})
+
+local header = create("TextLabel", {
+    Name = "Header",
+    Size = UDim2.new(1, 0, 0, 40),
+    BackgroundTransparency = 1,
+    Text = "FOKI AURA LOADER",
+    TextSize = 17,
+    Font = Enum.Font.GothamBold,
+    TextColor3 = COLORS.Text,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    Active = true,
+    ZIndex = 3,
+    Parent = main,
+}, {
+    create("UIPadding", { PaddingLeft = UDim.new(0, 16) }),
+})
+
+local menuButton = create("ImageButton", {
+    Name = "MenuButton",
+    Size = UDim2.fromOffset(18, 18),
+    AnchorPoint = Vector2.new(1, 0.5),
+    Position = UDim2.new(1, -18, 0, 20),
+    BackgroundColor3 = COLORS.Surface,
+    AutoButtonColor = false,
+    BorderSizePixel = 0,
+    Image = "rbxassetid://" .. CONFIG.Icons.Menu,
+    ImageColor3 = COLORS.Text,
+    ZIndex = 4,
+    Parent = main,
+}, {
+    corner(8),
+})
+
+registerIcon(menuButton, CONFIG.Icons.Menu, "X", 13)
+
+local inputHolder = create("Frame", {
+    Name = "InputHolder",
+    Size = UDim2.new(1, -28, 0, 44),
+    Position = UDim2.fromOffset(14, 40),
+    BackgroundColor3 = COLORS.Surface,
+    BorderSizePixel = 0,
+    ZIndex = 3,
+    Parent = main,
+}, {
+    corner(8),
+    stroke(COLORS.Stroke, 1),
+})
+
+local inputStroke = inputHolder:FindFirstChildOfClass("UIStroke")
+
+local input = create("TextBox", {
+    Name = "AssetID",
+    Size = UDim2.new(1, -56, 1, 0),
+    BackgroundTransparency = 1,
+    PlaceholderText = "Enter Aura Asset ID",
+    Text = "",
+    ClearTextOnFocus = false,
+    TextSize = 18,
+    Font = Enum.Font.GothamMedium,
+    TextColor3 = COLORS.Text,
+    PlaceholderColor3 = Color3.fromRGB(115, 115, 115),
+    TextXAlignment = Enum.TextXAlignment.Left,
+    ZIndex = 4,
+    Parent = inputHolder,
+}, {
+    create("UIPadding", {
+        PaddingLeft = UDim.new(0, 12),
+        PaddingRight = UDim.new(0, 4),
+    }),
+})
+
+local loadButton = create("ImageButton", {
+    Name = "LoadButton",
+    Size = UDim2.fromOffset(30, 30),
+    AnchorPoint = Vector2.new(1, 0.5),
+    Position = UDim2.new(1, -8, 0.5, 0),
+    BackgroundColor3 = COLORS.Surface,
+    AutoButtonColor = false,
+    BorderSizePixel = 0,
+    Image = "rbxassetid://" .. CONFIG.Icons.Load,
+    ImageColor3 = COLORS.Text,
+    ZIndex = 4,
+    Parent = inputHolder,
+}, {
+    corner(8),
+})
+
+registerIcon(loadButton, CONFIG.Icons.Load, "GO", 13)
+
+local BUTTON_WIDTH = math.floor((WIDTH - 28 - BUTTON_GAP * (BUTTON_COUNT - 1)) / BUTTON_COUNT)
+
+local buttonRow = create("Frame", {
+    Name = "ButtonRow",
+    Size = UDim2.new(1, -28, 0, 40),
+    Position = UDim2.fromOffset(14, 94),
+    BackgroundTransparency = 1,
+    ZIndex = 3,
+    Parent = main,
+}, {
+    create("UIListLayout", {
+        FillDirection = Enum.FillDirection.Horizontal,
+        Padding = UDim.new(0, BUTTON_GAP),
+        SortOrder = Enum.SortOrder.LayoutOrder,
+    }),
+})
+
+local function createIconButton(name, icon, order, fallbackText)
+    local button = create("TextButton", {
+        Name = name,
+        Size = UDim2.fromOffset(BUTTON_WIDTH, 40),
+        BackgroundColor3 = COLORS.Surface,
+        AutoButtonColor = false,
+        BorderSizePixel = 0,
+        Text = "",
+        LayoutOrder = order,
+        ZIndex = 4,
+        Parent = buttonRow,
+    }, {
+        corner(8),
+        stroke(COLORS.Stroke, 1),
+    })
+
+    local image = create("ImageLabel", {
+        Name = "Icon",
+        Size = UDim2.fromOffset(22, 22),
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        BackgroundTransparency = 1,
+        Image = "rbxassetid://" .. icon,
+        ImageColor3 = COLORS.Text,
+        ZIndex = 5,
+        Parent = button,
+    })
+
+    local target = registerIcon(image, icon, fallbackText)
+
+    addHover(button)
+
+    return button, image, target
+end
+
+local browserButton = createIconButton("BrowserButton", CONFIG.Icons.Folder, 1, "AURAS")
+local colorButton = createIconButton("ColorButton", CONFIG.Icons.Palette, 2, "COLOR")
+local hideButton, _, hideTarget = createIconButton("HideButton", CONFIG.Icons.Eye, 3, "HIDE")
+local deleteButton = createIconButton("DeleteButton", CONFIG.Icons.Delete, 4, "DEL")
+local infoButton = createIconButton("InfoButton", CONFIG.Icons.Info, 5, "INFO")
+
+local function setButtonActive(button, active)
+    local buttonStroke = button:FindFirstChildOfClass("UIStroke")
+
+    button:SetAttribute("Active", active)
+
+    if buttonStroke then
+        tween(buttonStroke, {
+            Color = active and COLORS.StrokeActive or COLORS.Stroke,
+        }, 0.2)
+    end
+end
+
+local dock = create("Frame", {
+    Name = "Dock",
+    Size = UDim2.new(1, 0, 0, 0),
+    Position = UDim2.new(0, 0, 1, PANEL_GAP),
+    BackgroundTransparency = 1,
+    AutomaticSize = Enum.AutomaticSize.Y,
+    ZIndex = 1,
+    Parent = root,
+}, {
+    create("UIListLayout", {
+        Padding = UDim.new(0, PANEL_GAP),
+        SortOrder = Enum.SortOrder.LayoutOrder,
+    }),
+})
+
+--==================================================
+-- 6.1 MESSAGE BADGE
+--==================================================
+
+local badge = create("Frame", {
+    Name = "Badge",
+    AnchorPoint = Vector2.new(0.5, 1),
+    Position = UDim2.new(0.5, 0, 1, -16),
+    Size = UDim2.fromOffset(0, 0),
+    BackgroundColor3 = COLORS.Background,
+    BackgroundTransparency = 1,
+    BorderSizePixel = 0,
+    Visible = false,
+    ZIndex = 100,
+    Parent = gui,
+}, {
+    corner(8),
+    stroke(COLORS.Stroke, 1),
+})
+
+local badgeStroke = badge:FindFirstChildOfClass("UIStroke")
+
+local badgeLabel = create("TextLabel", {
+    Name = "Text",
+    Position = UDim2.fromOffset(12, 8),
+    Size = UDim2.new(1, -24, 1, -16),
+    BackgroundTransparency = 1,
+    Text = "",
+    TextSize = 13,
+    Font = Enum.Font.GothamMedium,
+    TextColor3 = COLORS.Text,
+    TextTransparency = 1,
+    TextWrapped = true,
+    TextXAlignment = Enum.TextXAlignment.Center,
+    TextYAlignment = Enum.TextYAlignment.Center,
+    ZIndex = 101,
+    Parent = badge,
+})
+
+local badgeToken = 0
+
+local function showBadge(message)
+    badgeToken = badgeToken + 1
+
+    local token = badgeToken
+    local maxWidth = WIDTH - 20
+    local textSize = TextService:GetTextSize(
+        message,
+        13,
+        Enum.Font.GothamMedium,
+        Vector2.new(maxWidth - 24, 100)
+    )
+
+    badge.Size = UDim2.fromOffset(
+        math.min(textSize.X + 24, maxWidth),
+        textSize.Y + 16
+    )
+
+    badgeLabel.Text = message
+    badge.Visible = true
+
+    badge.BackgroundTransparency = 1
+    badgeStroke.Transparency = 1
+    badgeLabel.TextTransparency = 1
+
+    tween(badge, { BackgroundTransparency = 0 }, 0.15)
+    tween(badgeStroke, { Transparency = 0 }, 0.15)
+    tween(badgeLabel, { TextTransparency = 0 }, 0.15)
+
+    task.delay(2, function()
+        if token ~= badgeToken then
+            return
+        end
+
+        tween(badge, { BackgroundTransparency = 1 }, 0.2)
+        tween(badgeStroke, { Transparency = 1 }, 0.2)
+        tween(badgeLabel, { TextTransparency = 1 }, 0.2)
+
+        task.wait(0.2)
+
+        if token == badgeToken then
+            badge.Visible = false
+        end
+    end)
+end
+
+--==================================================
+-- 7. AURA LOGIC
+--==================================================
+
+local EFFECT_CLASSES = {
+    ParticleEmitter = true,
+    Beam = true,
+    Trail = true,
+    PointLight = true,
+    SpotLight = true,
+    SurfaceLight = true,
+}
+
+local function isEffect(object)
+    return EFFECT_CLASSES[object.ClassName] == true
+end
+
+local function isMovable(object)
+    return object:IsA("Attachment") or isEffect(object)
+end
+
+local function forEachEffect(rootObject, callback)
+    if isEffect(rootObject) then
+        callback(rootObject)
+    end
+
+    for _, descendant in ipairs(rootObject:GetDescendants()) do
+        if isEffect(descendant) then
+            callback(descendant)
+        end
+    end
+end
+
+local function colorEffect(effect)
+    if effect:IsA("Light") then
+        effect.Color = selectedColor
+    else
+        effect.Color = ColorSequence.new(selectedColor)
+    end
+end
+
+local function setEffectHidden(effect, hidden)
+    if hidden then
+        if originalEnabled[effect] == nil then
+            originalEnabled[effect] = effect.Enabled
+        end
+
+        effect.Enabled = false
+
+        if effect:IsA("ParticleEmitter") then
+            effect:Clear()
+        end
+    else
+        local original = originalEnabled[effect]
+
+        if original ~= nil then
+            effect.Enabled = original
+            originalEnabled[effect] = nil
+        end
+    end
+end
+
+local function recolorAppliedObjects()
+    for _, object in ipairs(appliedObjects) do
+        if object and object.Parent then
+            forEachEffect(object, function(effect)
+                pcall(colorEffect, effect)
+            end)
+        end
+    end
+end
+
+local function updateHideIcon()
+    local color = state.hidden and COLORS.Error or COLORS.Text
+
+    hideTarget.fallback.Text = state.hidden and "SHOW" or "HIDE"
+    hideTarget.fallback.TextColor3 = color
+
+    tween(hideTarget.object, { ImageColor3 = color }, 0.2)
+
+    setButtonActive(hideButton, state.hidden)
+end
+
+local function setAurasHidden(hidden)
+    state.hidden = hidden
+
+    for _, object in ipairs(appliedObjects) do
+        if object and object.Parent then
+            forEachEffect(object, function(effect)
+                pcall(setEffectHidden, effect, hidden)
+            end)
+        end
+    end
+
+    updateHideIcon()
+
+    Log.info(hidden and "Auras hidden" or "Auras visible")
+end
+
+local function clearAuras()
+    for _, object in ipairs(appliedObjects) do
+        pcall(function()
+            object:Destroy()
+        end)
+    end
+
+    table.clear(appliedObjects)
+
+    Log.info("Aura removed")
+end
+
+local function deleteAuras()
+    clearAuras()
+    state.currentAuraId = nil
+end
+
+local function loadAura(assetId)
+    if auraCache[assetId] then
+        return auraCache[assetId]
+    end
+
+    if typeof(game.GetObjects) ~= "function" then
+        Log.error("game:GetObjects is not available in this environment")
+        return nil
+    end
+
+    local success, result = pcall(function()
+        return game:GetObjects("rbxassetid://" .. tostring(assetId))
+    end)
+
+    if not success then
+        Log.error("Aura load failed (" .. tostring(assetId) .. "): " .. tostring(result))
+        return nil
+    end
+
+    if type(result) ~= "table" or not result[1] then
+        Log.warn("Asset returned empty:", assetId)
+        return nil
+    end
+
+    auraCache[assetId] = result[1]
+
+    return result[1]
+end
+
+local function collectParts(container)
+    local parts = {}
+
+    if container:IsA("BasePart") then
+        table.insert(parts, container)
+    end
+
+    for _, descendant in ipairs(container:GetDescendants()) do
+        if descendant:IsA("BasePart") then
+            table.insert(parts, descendant)
+        end
+    end
+
+    return parts
+end
+
+local function applyAura(assetId)
+    local character = player.Character
+
+    if not character or not character.Parent then
+        Log.warn("Character not found")
+        return false
+    end
+
+    local aura = loadAura(assetId)
+
+    if not aura then
+        return false
+    end
+
+    local clone = aura:Clone()
+    local parts = collectParts(clone)
+    local pending = {}
+
+    for _, sourcePart in ipairs(parts) do
+        local targetPart = character:FindFirstChild(sourcePart.Name)
+
+        if targetPart and targetPart:IsA("BasePart") then
+            for _, object in ipairs(sourcePart:GetChildren()) do
+                if isMovable(object) then
+                    table.insert(pending, { object = object, target = targetPart })
+                end
+            end
+        end
+    end
+
+    if #pending == 0 then
+        local rootPart = character:FindFirstChild("HumanoidRootPart")
+
+        if rootPart and rootPart:IsA("BasePart") then
+            for _, sourcePart in ipairs(parts) do
+                for _, object in ipairs(sourcePart:GetChildren()) do
+                    if isMovable(object) then
+                        table.insert(pending, { object = object, target = rootPart })
+                    end
+                end
+            end
+
+            if #pending > 0 then
+                Log.warn("No matching parts for", assetId, "- attached to HumanoidRootPart")
+            end
+        end
+    end
+
+    if #pending == 0 then
+        clone:Destroy()
+        Log.warn("No compatible aura objects found:", assetId)
+        return false
+    end
+
+    clearAuras()
+
+    for _, entry in ipairs(pending) do
+        entry.object.Parent = entry.target
+        table.insert(appliedObjects, entry.object)
+
+        if state.colorOverride then
+            forEachEffect(entry.object, function(effect)
+                pcall(colorEffect, effect)
+            end)
+        end
+
+        if state.hidden then
+            forEachEffect(entry.object, function(effect)
+                pcall(setEffectHidden, effect, true)
+            end)
+        end
+    end
+
+    clone:Destroy()
+
+    state.currentAuraId = tostring(assetId)
+
+    Log.info("Aura applied:", assetId, "Objects:", #pending)
+
+    return true
+end
+
+--==================================================
+-- 8. PANELS
+--==================================================
+
+local panels = {}
+
+local OPEN_TIME = 0.35
+local CLOSE_TIME = 0.2
+
+local function createPanel(name, height, order)
+    local container = create("Frame", {
+        Name = name .. "Container",
+        Size = UDim2.new(1, 0, 0, 0),
+        BackgroundTransparency = 1,
+        Visible = false,
+        LayoutOrder = order,
+        Parent = dock,
+    })
+
+    local content = create("Frame", {
+        Name = name,
+        AnchorPoint = Vector2.new(0.5, 0),
+        Position = UDim2.fromScale(0.5, 0),
+        Size = UDim2.fromOffset(0, 0),
+        BackgroundColor3 = COLORS.Background,
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+        Parent = container,
+    }, {
+        corner(12),
+        stroke(COLORS.Stroke, 1),
+    })
+
+    local panel = {
+        name = name,
+        container = container,
+        content = content,
+        height = height,
+        open = false,
+        tweens = {},
+        onToggle = nil,
+    }
+
+    panels[name] = panel
+
+    return panel
+end
+
+local function cancelPanelTweens(panel)
+    for _, t in ipairs(panel.tweens) do
+        t:Cancel()
+    end
+
+    table.clear(panel.tweens)
+end
+
+local function setPanelOpen(panel, open)
+    if panel.open == open then
+        return
+    end
+
+    panel.open = open
+
+    cancelPanelTweens(panel)
+
+    if open then
+        panel.container.Visible = true
+
+        table.insert(panel.tweens, tween(
+            panel.content,
+            { Size = UDim2.new(1, -2, 0, panel.height) },
+            OPEN_TIME,
+            Enum.EasingStyle.Quint,
+            Enum.EasingDirection.Out
+        ))
+
+        table.insert(panel.tweens, tween(
+            panel.container,
+            { Size = UDim2.new(1, 0, 0, panel.height) },
+            OPEN_TIME,
+            Enum.EasingStyle.Quint,
+            Enum.EasingDirection.Out
+        ))
+    else
+        table.insert(panel.tweens, tween(
+            panel.content,
+            { Size = UDim2.fromOffset(0, 0) },
+            CLOSE_TIME,
+            Enum.EasingStyle.Quint,
+            Enum.EasingDirection.In
+        ))
+
+        local closing = tween(
+            panel.container,
+            { Size = UDim2.new(1, 0, 0, 0) },
+            CLOSE_TIME,
+            Enum.EasingStyle.Quint,
+            Enum.EasingDirection.In
+        )
+
+        table.insert(panel.tweens, closing)
+
+        closing.Completed:Connect(function(playbackState)
+            if playbackState == Enum.PlaybackState.Completed and not panel.open then
+                panel.container.Visible = false
+            end
+        end)
+    end
+
+    if panel.onToggle then
+        panel.onToggle(open)
+    end
+end
+
+local function togglePanel(panel)
+    setPanelOpen(panel, not panel.open)
+end
+
+--==================================================
+-- 8.1 COLOR PICKER PANEL
+--==================================================
+
+local colorPanel = createPanel("ColorPicker", 134, 2)
+
+local svPicker, marker, huePicker, hueMarker, preview, hexLabel
+
+do
+    local content = colorPanel.content
+
+    svPicker = create("Frame", {
+        Name = "SaturationBrightness",
+        Size = UDim2.fromOffset(214, 110),
+        Position = UDim2.fromOffset(12, 12),
+        BackgroundColor3 = Color3.fromHSV(state.hue, 1, 1),
+        BorderSizePixel = 0,
+        ClipsDescendants = false,
+        Parent = content,
+    }, {
+        corner(8),
+    })
+
+    create("Frame", {
+        Name = "WhiteOverlay",
+        Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = Color3.new(1, 1, 1),
+        BorderSizePixel = 0,
+        Parent = svPicker,
+    }, {
+        corner(8),
+        create("UIGradient", {
+            Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0, 0),
+                NumberSequenceKeypoint.new(1, 1),
+            }),
+        }),
+    })
+
+    create("Frame", {
+        Name = "BlackOverlay",
+        Size = UDim2.new(1, 0, 1, 3),
+        BackgroundColor3 = Color3.new(0, 0, 0),
+        BorderSizePixel = 0,
+        Parent = svPicker,
+    }, {
+        corner(8),
+        create("UIGradient", {
+            Rotation = 90,
+            Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0, 1),
+                NumberSequenceKeypoint.new(110 / 113, 0),
+                NumberSequenceKeypoint.new(1, 0),
+            }),
+        }),
+    })
+
+    marker = create("Frame", {
+        Name = "ColorMarker",
+        Size = UDim2.fromOffset(12, 12),
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(state.saturation, 0, 1 - state.brightness, 0),
+        BackgroundColor3 = Color3.new(1, 1, 1),
+        BorderSizePixel = 0,
+        ZIndex = 20,
+        Parent = svPicker,
+    }, {
+        corner(6),
+        stroke(Color3.new(0, 0, 0), 1.5),
+    })
+
+    local hueKeypoints = {}
+
+    for i = 0, 6 do
+        table.insert(
+            hueKeypoints,
+            ColorSequenceKeypoint.new(i / 6, Color3.fromHSV(i / 6, 1, 1))
+        )
+    end
+
+    huePicker = create("Frame", {
+        Name = "HueBar",
+        Size = UDim2.fromOffset(20, 110),
+        Position = UDim2.fromOffset(236, 12),
+        BackgroundColor3 = Color3.new(1, 1, 1),
+        BorderSizePixel = 0,
+        Parent = content,
+    }, {
+        corner(8),
+        create("UIGradient", {
+            Rotation = 90,
+            Color = ColorSequence.new(hueKeypoints),
+        }),
+    })
+
+    hueMarker = create("Frame", {
+        Name = "HueMarker",
+        Size = UDim2.new(1, 6, 0, 4),
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new(0.5, 0, state.hue, 0),
+        BackgroundColor3 = Color3.new(1, 1, 1),
+        BorderSizePixel = 0,
+        ZIndex = 20,
+        Parent = huePicker,
+    }, {
+        corner(2),
+        stroke(Color3.new(0, 0, 0), 1),
+    })
+
+    preview = create("Frame", {
+        Name = "ColorPreview",
+        Size = UDim2.fromOffset(70, 44),
+        Position = UDim2.fromOffset(268, 12),
+        BackgroundColor3 = selectedColor,
+        BorderSizePixel = 0,
+        Parent = content,
+    }, {
+        corner(8),
+    })
+
+    hexLabel = create("TextLabel", {
+        Name = "HexLabel",
+        Size = UDim2.fromOffset(70, 20),
+        Position = UDim2.fromOffset(268, 62),
+        BackgroundColor3 = COLORS.Surface,
+        BorderSizePixel = 0,
+        Text = toHex(selectedColor),
+        TextSize = 12,
+        Font = Enum.Font.GothamMedium,
+        TextColor3 = COLORS.Muted,
+        Parent = content,
+    }, {
+        corner(8),
+    })
+end
+
+local function updateColor()
+    selectedColor = Color3.fromHSV(state.hue, state.saturation, state.brightness)
+
+    preview.BackgroundColor3 = selectedColor
+    svPicker.BackgroundColor3 = Color3.fromHSV(state.hue, 1, 1)
+    hexLabel.Text = toHex(selectedColor)
+
+    if state.colorOverride then
+        recolorAppliedObjects()
+    end
+end
+
+colorPanel.onToggle = function(open)
+    setButtonActive(colorButton, open)
+end
+
+--==================================================
+-- 8.2 AURA BROWSER PANEL
+--==================================================
+
+local browserPanel = createPanel("AuraBrowser", 250, 1)
+
+local function flashInput(color)
+    if not inputStroke then
+        return
+    end
+
+    inputStroke.Color = color
+    tween(inputStroke, { Color = COLORS.Stroke }, 0.8)
+end
+
+local function copyText(text)
+    if not clipboardFn then
+        return false
+    end
+
+    local ok, err = pcall(clipboardFn, text)
+
+    if not ok then
+        Log.error("Clipboard failed: " .. tostring(err))
+        return false
+    end
+
+    return true
+end
+
+local function createAuraRow(list, index, name, id)
+    local row = create("Frame", {
+        Name = "Row_" .. index,
+        Size = UDim2.new(1, -8, 0, 46),
+        BackgroundColor3 = COLORS.Surface,
+        BorderSizePixel = 0,
+        LayoutOrder = index,
+        Parent = list,
+    }, {
+        corner(8),
+        stroke(COLORS.Stroke, 1),
+    })
+
+    create("TextLabel", {
+        Name = "Name",
+        Size = UDim2.new(1, -64, 0, 18),
+        Position = UDim2.fromOffset(12, 6),
+        BackgroundTransparency = 1,
+        Text = name,
+        TextSize = 14,
+        Font = Enum.Font.GothamBold,
+        TextColor3 = COLORS.Text,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        Parent = row,
+    })
+
+    create("TextLabel", {
+        Name = "Id",
+        Size = UDim2.new(1, -64, 0, 14),
+        Position = UDim2.fromOffset(12, 25),
+        BackgroundTransparency = 1,
+        Text = id,
+        TextSize = 11,
+        Font = Enum.Font.Gotham,
+        TextColor3 = COLORS.Muted,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Parent = row,
+    })
+
+    local copyButton = create("TextButton", {
+        Name = "CopyButton",
+        Size = UDim2.fromOffset(30, 30),
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, -8, 0.5, 0),
+        BackgroundColor3 = COLORS.Surface,
+        AutoButtonColor = false,
+        BorderSizePixel = 0,
+        Text = "",
+        Parent = row,
+    }, {
+        corner(8),
+    })
+
+    local copyIcon = create("ImageLabel", {
+        Name = "Icon",
+        Size = UDim2.fromOffset(16, 16),
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        BackgroundTransparency = 1,
+        Image = "rbxassetid://" .. CONFIG.Icons.Copy,
+        ImageColor3 = COLORS.Text,
+        Parent = copyButton,
+    })
+
+    registerIcon(copyIcon, CONFIG.Icons.Copy, "", 12)
+
+    connect(copyButton.MouseButton1Click, "Browser.Copy", function()
+        local copied = copyText(id)
+
+        if copied then
+            Log.info("Copied ID:", id, "(" .. name .. ")")
+            showBadge("Скопирован ID: " .. id)
+        else
+            input.Text = id
+            Log.warn("Clipboard is not supported here - ID inserted into the input instead:", id)
+            showBadge("ID вставлен в поле ввода")
+        end
+
+        copyIcon.ImageColor3 = COLORS.Success
+
+        task.delay(1, function()
+            if copyIcon and copyIcon.Parent then
+                tween(copyIcon, { ImageColor3 = COLORS.Text }, 0.3)
+            end
+        end)
+    end)
+end
+
+do
+    local content = browserPanel.content
+
+    create("TextLabel", {
+        Name = "Title",
+        Size = UDim2.new(1, -28, 0, 20),
+        Position = UDim2.fromOffset(14, 10),
+        BackgroundTransparency = 1,
+        Text = "AURA BROWSER",
+        TextSize = 12,
+        Font = Enum.Font.GothamBold,
+        TextColor3 = COLORS.Muted,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Parent = content,
+    })
+
+    local list = create("ScrollingFrame", {
+        Name = "List",
+        Size = UDim2.new(1, -20, 1, -44),
+        Position = UDim2.fromOffset(10, 34),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScrollBarThickness = 3,
+        ScrollBarImageColor3 = Color3.fromRGB(70, 70, 70),
+        CanvasSize = UDim2.new(),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        Parent = content,
+    }, {
+        create("UIPadding", {
+            PaddingLeft = UDim.new(0, 4),
+            PaddingTop = UDim.new(0, 4),
+            PaddingBottom = UDim.new(0, 4),
+        }),
+        create("UIListLayout", {
+            Padding = UDim.new(0, 6),
+            SortOrder = Enum.SortOrder.LayoutOrder,
+        }),
+    })
+
+    for index, aura in ipairs(CONFIG.Auras) do
+        local name, id = aura[1], aura[2]
+
+        if type(name) == "string" and type(id) == "string" then
+            local ok, err = pcall(createAuraRow, list, index, name, id)
+
+            if not ok then
+                Log.error("Cannot create aura row #" .. index .. ": " .. tostring(err))
+            end
+        else
+            Log.warn("Invalid aura entry #" .. index .. " in CONFIG.Auras")
+        end
+    end
+end
+
+browserPanel.onToggle = function(open)
+    setButtonActive(browserButton, open)
+end
+
+--==================================================
+-- 8.3 INFO PANEL
+--==================================================
+
+local infoPanel = createPanel("Info", 128, 3)
+
+do
+    local content = infoPanel.content
+
+    local function createInfoLine(text, y, copyValue)
+        local label = create("TextLabel", {
+            Name = "Line",
+            Size = UDim2.new(1, copyValue and -60 or -28, 0, 22),
+            Position = UDim2.new(0.5, 0, 0, y),
+            AnchorPoint = Vector2.new(0.5, 0),
+            BackgroundTransparency = 1,
+            Text = text,
+            TextSize = 14,
+            Font = Enum.Font.GothamBold,
+            TextColor3 = COLORS.Text,
+            TextXAlignment = Enum.TextXAlignment.Center,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            Parent = content,
+        })
+
+        if copyValue then
+            local copyButton = create("TextButton", {
+                Name = "CopyButton",
+                Size = UDim2.fromOffset(24, 24),
+                AnchorPoint = Vector2.new(1, 0.5),
+                Position = UDim2.new(1, -12, 0, y + 11),
+                BackgroundColor3 = COLORS.Surface,
+                AutoButtonColor = false,
+                BorderSizePixel = 0,
+                Text = "",
+                Parent = content,
+            }, {
+                corner(6),
+            })
+
+            local copyIcon = create("ImageLabel", {
+                Name = "Icon",
+                Size = UDim2.fromOffset(14, 14),
+                AnchorPoint = Vector2.new(0.5, 0.5),
+                Position = UDim2.fromScale(0.5, 0.5),
+                BackgroundTransparency = 1,
+                Image = "rbxassetid://" .. CONFIG.Icons.Copy,
+                ImageColor3 = COLORS.Text,
+                Parent = copyButton,
+            })
+
+            registerIcon(copyIcon, CONFIG.Icons.Copy, "", 10)
+
+            connect(copyButton.MouseButton1Click, "Info.Copy", function()
+                local copied = copyText(copyValue)
+
+                if copied then
+                    Log.info("Copied link:", copyValue)
+                    showBadge("Скопирована ссылка: " .. copyValue)
+                else
+                    Log.warn("Clipboard is not supported here - link:", copyValue)
+                    showBadge("Не удалось скопировать: " .. copyValue)
+                end
+
+                copyIcon.ImageColor3 = copied and COLORS.Success or COLORS.Error
+
+                task.delay(1, function()
+                    if copyIcon and copyIcon.Parent then
+                        tween(copyIcon, { ImageColor3 = COLORS.Text }, 0.3)
+                    end
+                end)
+            end)
+        end
+
+        return label
+    end
+
+    createInfoLine("создатель: Foki", 14)
+    createInfoLine("thx @czxstyle for the icons", 42)
+    createInfoLine("TikTok: @fokiwhat", 70, "https://www.tiktok.com/@fokiwhat")
+    createInfoLine("discord: discord.gg/5mCqUtfxfS", 98, "https://discord.gg/5mCqUtfxfS")
+end
+
+infoPanel.onToggle = function(open)
+    setButtonActive(infoButton, open)
+end
+
+--==================================================
+-- 9. EVENTS
+--==================================================
+
+--==================================================
+-- 9.1 Buttons
+--==================================================
+
+connect(browserButton.MouseButton1Click, "Button.Browser", function()
+    togglePanel(browserPanel)
+end)
+
+connect(colorButton.MouseButton1Click, "Button.Color", function()
+    togglePanel(colorPanel)
+end)
+
+connect(hideButton.MouseButton1Click, "Button.Hide", function()
+    setAurasHidden(not state.hidden)
+end)
+
+connect(deleteButton.MouseButton1Click, "Button.Delete", deleteAuras)
+
+connect(infoButton.MouseButton1Click, "Button.Info", function()
+    togglePanel(infoPanel)
+end)
+
+--==================================================
+-- 9.2 Load
+--==================================================
+
+local function loadFromInput()
+    if state.loading then
+        Log.warn("Already loading, please wait")
+        return
+    end
+
+    local id = input.Text:match("%d+")
+
+    if not id or #id > 19 then
+        Log.warn("Enter a valid Asset ID")
+        flashInput(COLORS.Error)
+        return
+    end
+
+    state.loading = true
+    loadButton.ImageTransparency = 0.5
+
+    local ok, applied = safeCall("applyAura", applyAura, id)
+
+    state.loading = false
+    loadButton.ImageTransparency = 0
+
+    flashInput((ok and applied) and COLORS.Success or COLORS.Error)
+end
+
+connect(loadButton.MouseButton1Click, "Button.Load", loadFromInput)
+
+connect(input.FocusLost, "Input.FocusLost", function(enterPressed)
+    if enterPressed then
+        loadFromInput()
+    end
+end)
+
+--==================================================
+-- 9.3 Color picker input
+--==================================================
+
+local function getPointerPosition(inputObject)
+    if inputObject
+    and inputObject.UserInputType == Enum.UserInputType.Touch then
+        local pos = inputObject.Position
+
+        if pos then
+            return Vector2.new(pos.X, pos.Y)
+        end
+    end
+
+    local mousePos = UserInputService:GetMouseLocation()
+    local inset = GuiService:GetGuiInset()
+
+    return Vector2.new(mousePos.X - inset.X, mousePos.Y - inset.Y)
+end
+
+local function updatePickerPosition(position)
+    if not position or not state.activePicker then
+        return
+    end
+
+    if state.activePicker == "SV" then
+        local absolute = svPicker.AbsolutePosition
+        local size = svPicker.AbsoluteSize
+
+        if size.X <= 0 or size.Y <= 0 then
+            return
+        end
+
+        local x = math.clamp((position.X - absolute.X) / size.X, 0, 1)
+        local y = math.clamp((position.Y - absolute.Y) / size.Y, 0, 1)
+
+        state.saturation = x
+        state.brightness = 1 - y
+        state.colorOverride = true
+
+        marker.Position = UDim2.new(x, 0, y, 0)
+
+        updateColor()
+
+    elseif state.activePicker == "HUE" then
+        local absolute = huePicker.AbsolutePosition
+        local size = huePicker.AbsoluteSize
+
+        if size.Y <= 0 then
+            return
+        end
+
+        local y = math.clamp((position.Y - absolute.Y) / size.Y, 0, 1)
+
+        state.hue = y
+        state.colorOverride = true
+
+        hueMarker.Position = UDim2.new(0.5, 0, y, 0)
+
+        updateColor()
+    end
+end
+
+local function isPointerInput(inputObject)
+    return inputObject.UserInputType == Enum.UserInputType.MouseButton1
+        or inputObject.UserInputType == Enum.UserInputType.Touch
+end
+
+connect(svPicker.InputBegan, "Picker.SV.Begin", function(inputObject)
+    if isPointerInput(inputObject) then
+        state.activePicker = "SV"
+        updatePickerPosition(getPointerPosition(inputObject))
+    end
+end)
+
+connect(huePicker.InputBegan, "Picker.Hue.Begin", function(inputObject)
+    if isPointerInput(inputObject) then
+        state.activePicker = "HUE"
+        updatePickerPosition(getPointerPosition(inputObject))
+    end
+end)
+
+--==================================================
+-- 9.4 Dragging
+--==================================================
+
+local drag = {
+    active = false,
+    startPointer = nil,
+    startAbsolute = nil,
+    startPosition = nil,
+}
+
+connect(header.InputBegan, "Drag.Begin", function(inputObject)
+    if isPointerInput(inputObject) then
+        drag.active = true
+        drag.startPointer = inputObject.Position
+        drag.startAbsolute = root.AbsolutePosition
+        drag.startPosition = root.Position
+    end
+end)
+
+local function updateDrag(inputObject)
+    local delta = inputObject.Position - drag.startPointer
+    local screen = gui.AbsoluteSize
+
+    local targetX = math.clamp(
+        drag.startAbsolute.X + delta.X,
+        0,
+        math.max(0, screen.X - WIDTH)
+    )
+
+    local targetY = math.clamp(
+        drag.startAbsolute.Y + delta.Y,
+        0,
+        math.max(0, screen.Y - MAIN_HEIGHT)
+    )
+
+    root.Position = UDim2.new(
+        drag.startPosition.X.Scale,
+        drag.startPosition.X.Offset + (targetX - drag.startAbsolute.X),
+        drag.startPosition.Y.Scale,
+        drag.startPosition.Y.Offset + (targetY - drag.startAbsolute.Y)
+    )
+end
+
+--==================================================
+-- 9.5 Global input
+--==================================================
+
+connect(UserInputService.InputChanged, "Input.Changed", function(inputObject)
+    local isMove = inputObject.UserInputType == Enum.UserInputType.MouseMovement
+        or inputObject.UserInputType == Enum.UserInputType.Touch
+
+    if not isMove then
+        return
+    end
+
+    if state.activePicker then
+        updatePickerPosition(getPointerPosition(inputObject))
+    end
+
+    if drag.active then
+        updateDrag(inputObject)
+    end
+end)
+
+connect(UserInputService.InputEnded, "Input.Ended", function(inputObject)
+    if isPointerInput(inputObject) then
+        state.activePicker = nil
+        drag.active = false
+    end
+end)
+
+-- Delete = убрать ауру
+connect(UserInputService.InputBegan, "Input.DeleteKey", function(inputObject, processed)
+    if processed then
+        return
+    end
+
+    if UserInputService:GetFocusedTextBox() then
+        return
+    end
+
+    if inputObject.KeyCode == Enum.KeyCode.Delete then
+        deleteAuras()
+    end
+end)
+
+--==================================================
+-- 9.5b Menu visibility (RightShift / RightControl)
+--==================================================
+
+local function setMenuVisible(visible)
+    root.Visible = visible
+
+    if not visible then
+        state.activePicker = nil
+        drag.active = false
+    end
+
+    Log.info(visible and "Menu shown" or "Menu hidden (RightShift / RightControl to open)")
+end
+
+connect(menuButton.MouseButton1Click, "Button.Menu", function()
+    setMenuVisible(false)
+end)
+
+connect(UserInputService.InputBegan, "Input.MenuKey", function(inputObject)
+    if UserInputService:GetFocusedTextBox() then
+        return
+    end
+
+    if inputObject.KeyCode == Enum.KeyCode.RightShift
+    or inputObject.KeyCode == Enum.KeyCode.RightControl then
+        setMenuVisible(not root.Visible)
+    end
+end)
+
+--==================================================
+-- 9.6 Respawn
+--==================================================
+
+connect(player.CharacterAdded, "Character.Added", function(character)
+    table.clear(appliedObjects)
+
+    if not state.currentAuraId then
+        return
+    end
+
+    character:WaitForChild("HumanoidRootPart", 10)
+    task.wait(0.5)
+
+    if player.Character == character and state.currentAuraId then
+        applyAura(state.currentAuraId)
+    end
+end)
+
+--==================================================
+-- 9.7 Cleanup
+--==================================================
+
+connect(gui.Destroying, "Gui.Destroying", function()
+    disconnectAll()
+end)
+
+--==================================================
+-- 10. INIT
+--==================================================
+
+updateColor()
+updateHideIcon()
+resolveAllIcons()
+
+if not clipboardFn then
+    Log.warn("setclipboard is not available - copy button will insert the ID into the input")
+end
+
+Log.info("самые пиздатые ауры для роблокс загружены, нажмите RightShift / RightControl чтобы открыть меню")
