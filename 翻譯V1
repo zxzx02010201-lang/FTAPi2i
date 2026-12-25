@@ -1,0 +1,543 @@
+-- 1. 先執行原腳本
+task.spawn(function()
+	local ok, err = pcall(function()
+		loadstring(game:HttpGet("https://load.itznull.xyz/loader/fbeb24df82fec3a508ad4fa5ce7db75d"))()
+	end)
+	if not ok then
+		warn("原腳本載入失敗:", err)
+	end
+end)
+
+-- 2. 完整翻譯對照表（涵蓋本對話由新到舊全部截圖；保留 Blob=巨人、Anti=防禦、Spawn=用戶）
+local ExactMap = {
+	-- 使用者指定詞彙
+	["Blob"] = "巨人",
+	["Anti"] = "防禦",
+	["Spawn"] = "用戶",
+
+	-- 頂列 / 共用 / 狀態 / 玩具與預設值
+	["Toggle"] = "切換",
+	["Lock"] = "鎖定",
+	["None"] = "無",
+	["Default"] = "預設",
+	["No Players"] = "無玩家",
+	["Head"] = "頭部",
+	["Nearest"] = "最近",
+	["Halo"] = "光環",
+	["Halo Particle"] = "光環粒子",
+	["Scarlet A"] = "緋紅 A",
+	["Toy Type"] = "玩具類型",
+	["Preset"] = "預設",
+	["Null XMAS"] = "Null XMAS",
+	["NinjaKatana"] = "忍者武士刀",
+	["Katana1"] = "武士刀 1",
+	["ToolCleaver"] = "切肉刀",
+	["ToolPickaxe"] = "十字鎬",
+	["ToolPencil"] = "鉛筆",
+	["NinjaKunai"] = "忍者苦無",
+	["Burger"] = "漢堡",
+	["FoodHamburger"] = "食物漢堡",
+	["Search..."] = "搜尋...",
+	["Custom Image URL"] = "自訂圖片網址",
+	["Custom Image URL/ID"] = "自訂圖片網址／ID",
+	["Target Players"] = "目標玩家",
+	["Target Player"] = "目標玩家",
+	["target"] = "目標",
+	["Players"] = "玩家",
+	["Player Select"] = "選擇玩家",
+	["-- Player Select --"] = "-- 選擇玩家 --",
+	["-- Select --"] = "-- 選擇 --",
+	["Refresh"] = "重新整理",
+	["Refresh List"] = "重新整理列表",
+	["Force Refresh"] = "強制重新整理",
+
+	-- 設定 / 介面 / 視覺 / 移動 / 自瞄
+	["Background Presets"] = "背景預設",
+	["Apply Selected Preset"] = "套用所選預設",
+	["Reset to Null XMAS"] = "重設為 Null XMAS",
+	["Configuration"] = "設定檔",
+	["Config name"] = "設定檔名稱",
+	["Create config"] = "建立設定檔",
+	["Config list"] = "設定檔列表",
+	["Load config"] = "載入設定檔",
+	["Config"] = "設定檔",
+
+	["Barrier Break"] = "破壞屏障",
+	["Auto Barrier Break"] = "自動破壞屏障",
+	["MC Textures"] = "MC 材質",
+	["Enable MC Textures"] = "啟用 MC 材質",
+	["Studs Per Tile"] = "每格 Stud 數",
+	["Debug Log"] = "除錯紀錄",
+	["Shader"] = "著色器",
+	["load Shader"] = "載入著色器",
+	["Select Shader"] = "選擇著色器",
+	["Ground / Part Break"] = "地面／零件破壞",
+	["Ground Break"] = "破壞地面",
+
+	["Whitelist"] = "白名單",
+	["Whitelist Players"] = "白名單玩家",
+	["Give Anti-Grab"] = "給予防禦抓取",
+	["Give Anti-Kick"] = "給予防禦踢出",
+	["Give Anti-Explosion"] = "給予防禦爆炸",
+	["Give AntiKick Sticky"] = "給予防禦踢黏著",
+	["Enable Give AntiKick"] = "啟用給予防禦踢",
+
+	["View"] = "視角",
+	["3rd Person View"] = "第三人稱視角",
+	["Visual Effects"] = "視覺特效",
+	["Select Effect to Configure"] = "選擇要設定的特效",
+	["Enable Halo"] = "啟用光環",
+	["Movement"] = "移動",
+	["Walk Speed"] = "行走速度",
+	["Enable Speed (CFrame)"] = "啟用速度 (CFrame)",
+	["Change movement speed directly via CFrame"] = "透過 CFrame 直接變更移動速度",
+	["Water Walk"] = "水上行走",
+	["Umbrella"] = "雨傘",
+
+	["Aimbot"] = "自瞄",
+	["Aimbot Key"] = "自瞄按鍵",
+	["Target Part"] = "目標部位",
+	["Target Mode"] = "目標模式",
+	["Max Distance"] = "最大距離",
+	["FOV / Visual"] = "視野／視覺",
+	["Show FOV Circle"] = "顯示視野圓圈",
+	["FOV Circle Color"] = "視野圓圈顏色",
+	["Trigger Bot"] = "自動開火",
+
+	-- 踢人 / 循環 / 擊殺 / 套用
+	["Kick Settings"] = "踢出設定",
+	["Exclude Friends"] = "排除好友",
+	["Exclude Whitelisted"] = "排除白名單",
+	["Single Loop Kick"] = "單人循環踢出",
+	["Kick Loop Target"] = "循環踢出目標",
+	["Blob Kick Loop (Single)"] = "巨人踢出循環（單人）",
+	["Auto Sit Blobman"] = "自動坐上巨人",
+	["Auto Sit & Sit Now"] = "自動坐上並立即坐下",
+	["Spawn & Sit Now"] = "用戶並立即坐下",
+	["Kick All (Blob)"] = "踢出全部（巨人）",
+	["Kick All (巨人)"] = "踢出全部（巨人）",
+	["Kick Execute"] = "執行踢出",
+	["Execute NoBlob Kick"] = "執行無巨人踢出",
+	["NoBlob (Narrow Version)"] = "無巨人（窄版）",
+	["Loop Kick Settings"] = "循環踢出設定",
+	["Loop Kick Mode"] = "循環踢出模式",
+	["Blob Kill"] = "巨人擊殺",
+	["AllBlob Kill"] = "全體巨人擊殺",
+	["Ground Kick"] = "地面踢出",
+	["GrabKick"] = "抓取踢出",
+	["Auto Lag"] = "自動卡頓",
+	["Anti-AntiKick"] = "反防禦踢",
+	["Anti-AntiKick"] = "反防禦踢",
+	["Distance"] = "距離",
+	["Kick Spam"] = "洗頻踢出",
+	["Spam Kick V2"] = "洗頻踢出 V2",
+	["Loop kill"] = "循環擊殺",
+	["Loop Kill"] = "循環擊殺",
+	["Pen Kill"] = "筆擊殺",
+	["allkill"] = "全部擊殺",
+	["All Kill"] = "全部擊殺",
+	["clean pen"] = "清除筆",
+	["Stop Drift Kick"] = "停止飄移踢出",
+	["Info"] = "資訊",
+	["Select Targets"] = "選擇目標",
+	["Refresh Loop List"] = "重新整理循環列表",
+	["Loop Kick Blob"] = "循環踢出巨人",
+	["start"] = "開始",
+	["stop"] = "停止",
+
+	["Targets"] = "目標列表",
+	["Methods"] = "方法",
+	["Select Methods"] = "選擇方法",
+	["Options"] = "選項",
+	["Kick Height"] = "踢出高度",
+	["Release Wait"] = "釋放等待",
+	["Ragdoll in grab"] = "抓取時布娃娃",
+	["Prep Board"] = "準備板",
+	["Fix Gucci"] = "修復 Gucci",
+	["Apply"] = "套用",
+	["Apply Select"] = "套用所選",
+	["Apply Server"] = "套用伺服器",
+	["Loop Apply Select"] = "循環套用所選",
+	["Loop Apply Server"] = "循環套用伺服器",
+	["Stop All"] = "全部停止",
+	["Height (Y Offset)"] = "高度（Y 偏移）",
+	["Center Height (from target)"] = "中心高度（相對目標）",
+	["Grab Count (drop times)"] = "抓取次數（放下次數）",
+	["Re-grab Interval"] = "重新抓取間隔",
+	["Drift Kick"] = "飄移踢出",
+
+	-- 抓取 / 力量 / 線段 / 遊戲通行證
+	["Super Strength"] = "超級力量",
+	["Strength"] = "力量",
+	["Grab Mode"] = "抓取模式",
+	["Freeze Grab"] = "凍結抓取",
+	["Spin Grab"] = "旋轉抓取",
+	["Teleport Up"] = "向上傳送",
+	["Supersonic Grab"] = "超音速抓取",
+	["Teleport Down"] = "向下傳送",
+	["Noclip Grab"] = "穿模抓取",
+	["Sky Grab"] = "高空抓取",
+	["Chaos Grab"] = "混亂抓取",
+	["Kill Grab"] = "擊殺抓取",
+	["Line Extend"] = "線段延伸",
+	["Infinity Extend Line"] = "無限延伸線段",
+	["Infinitely extend GrabLine (mouse wheel / mobile buttons)"] = "無限延伸抓取線（滾輪／手機按鈕）",
+	["Speed"] = "速度",
+	["Mobile / Pc Supported"] = "支援手機／電腦",
+	["Gamepass"] = "遊戲通行證",
+	["Reach Extend"] = "範圍延伸",
+	["Line Colors"] = "線段顏色",
+	["Line Color 1"] = "線段顏色 1",
+	["Line Color 2"] = "線段顏色 2",
+	["Line Color 3"] = "線段顏色 3",
+	["Line Color 4"] = "線段顏色 4",
+	["Line Color 5"] = "線段顏色 5",
+	["Line Color 6"] = "線段顏色 6",
+
+	-- 防禦 / 反制 / 逃脫 / 封包 / 伺服器
+	["AntiKick Sticky"] = "防禦踢黏著",
+	["Enable AntiKick"] = "啟用防禦踢",
+	["Show Sprays (Cyan)"] = "顯示噴漆（青色）",
+	["Count"] = "數量",
+	["Orbit Speed"] = "軌道速度",
+	["Objects Noclip"] = "物件穿模",
+	["Anti-Fling [Objects Noclip]"] = "防禦甩飛 [物件穿模]",
+	["Fast Escape"] = "快速掙脫",
+	["Timer -> 0 + auto Struggle"] = "計時歸零＋自動掙脫",
+	["Grab Defense"] = "防禦抓取",
+	["Counter Attack"] = "反擊",
+	["Detection"] = "偵測",
+	["Consequence"] = "反制效果",
+	["Kill"] = "擊殺",
+	["Void"] = "虛空",
+	["Fling"] = "甩飛",
+	["TP to Spawn"] = "傳送至用戶點",
+	["Delete Limbs"] = "刪除肢體",
+	["Ragdoll"] = "布娃娃",
+	["Notification History"] = "通知紀錄",
+	["Ocean Walk"] = "海面行走",
+	["Desync"] = "不同步",
+	["Fake Pos"] = "假位置",
+	["Anti Kill"] = "防禦擊殺",
+	["Anti Kill V2"] = "防禦擊殺 V2",
+	["Anti Blob Kill"] = "防禦巨人擊殺",
+	["Anti Ragdoll Kill V2"] = "防禦布娃娃擊殺 V2",
+	["Anti Sticky Orbit (WD)"] = "防禦黏著軌道 (WD)",
+	["Anti Poison"] = "防禦中毒",
+	["Anti Blobman"] = "防禦巨人",
+	["Anti Burn"] = "防禦燃燒",
+	["Anti Void"] = "防禦虛空",
+	["Anti Sky"] = "防禦升空",
+	["Anti Sticky"] = "防禦黏著",
+	["Anti Sticky Lag"] = "防禦黏著卡頓",
+	["Anti Explosion"] = "防禦爆炸",
+	["Anti Paint"] = "防禦顏料",
+	["Outline Transparency"] = "外框透明度",
+	["Shuriken Transparency"] = "手裡劍透明度",
+	["Normal"] = "一般",
+	["No Ragdoll"] = "無布娃娃",
+	["Anti-Kill"] = "防禦擊殺",
+	["Escapes Anything"] = "掙脫一切",
+	["Anti Network Ownership"] = "防禦網路擁有權",
+	["Anti Kick"] = "防禦踢出",
+	["Anti Lag"] = "防禦卡頓",
+	["Auto Anti Lag"] = "自動防禦卡頓",
+	["Anti-Input"] = "防禦輸入",
+	["Select Input Lag Toy"] = "選擇輸入延遲玩具",
+	["Anti Network Owner Toy"] = "防禦網路擁有者玩具",
+	["Anti Grab"] = "防禦抓取",
+	["AntiGrab V2 (Anti-kill)"] = "防禦抓取 V2（防禦擊殺）",
+	["Anti Ragdoll"] = "防禦布娃娃",
+	["Line Lag"] = "線段卡頓",
+	["Line Lag Key"] = "線段卡頓按鍵",
+	["Toggle Line Lag (Press)"] = "切換線段卡頓（按住）",
+	["Detect Line Lag"] = "偵測線段卡頓",
+	["Auto Line Lag Targets"] = "自動線段卡頓目標",
+	["Packet Lag"] = "封包延遲",
+	["Packet-Lag Server"] = "伺服器封包延遲",
+	["Send One Packet"] = "發送單一封包",
+	["Custom Prefix"] = "自訂前綴",
+	["Server Information"] = "伺服器資訊",
+	["Copy Job ID"] = "複製 Job ID",
+	["Profile"] = "個人資料",
+	["Performance"] = "效能",
+	["Server Info"] = "伺服器資訊",
+
+	-- 腳本啟動器 / 姿勢 / 彩虹 / 摩天輪 / 透視 / 爆炸
+	["Dex Explorer"] = "Dex 瀏覽器",
+	["Infinite Yield"] = "Infinite Yield",
+	["Resonance"] = "共鳴",
+	["Savitar"] = "Savitar",
+	["xlqp"] = "xlqp",
+	["Vortex"] = "漩渦",
+	["Custom URL"] = "自訂網址",
+
+	["Target"] = "目標",
+	["Clear All Targets"] = "清除所有目標",
+	["Apply Pose - Target"] = "套用姿勢 - 目標",
+	["Preset Select"] = "預設選擇",
+	["Stable"] = "穩定",
+	["JoJo Stand"] = "JoJo 替身",
+	["Shoulder Ride"] = "扛在肩上",
+	["Blowjob"] = "口交姿勢",
+	["Hug Sex"] = "抱抱姿勢",
+	["Missionary Sex"] = "傳教士姿勢",
+	["Doggy Sex"] = "後入姿勢",
+	["Personal Dick"] = "個人姿勢",
+	["Load Preset"] = "載入預設",
+	["Custom"] = "自訂",
+	["Preset Name"] = "預設名稱",
+	["My Preset"] = "我的預設",
+	["Custom Preset"] = "自訂預設",
+
+	["Pallet Magnet"] = "托盤磁鐵",
+	["Magnet Key"] = "磁鐵按鍵",
+	["Toggle Magnet Manually"] = "手動切換磁鐵",
+	["※ Press key to toggle ON/OFF"] = "※ 按下按鍵切換 開／關",
+	["Cosmetics"] = "外觀飾品",
+	["Fake Headless"] = "假無頭",
+	["Fake Korblox"] = "假 Korblox",
+	["Enable Rainbow Mode"] = "啟用彩虹模式",
+	["Rainbow Speed"] = "彩虹速度",
+	["Apply Rainbow to Halo"] = "套用彩虹至光環",
+	["Apply Rainbow to Aura"] = "套用彩虹至氣場",
+	["Apply Rainbow to Wings"] = "套用彩虹至翅膀",
+	["Apply Rainbow to Trail"] = "套用彩虹至拖尾",
+
+	["Coconut Penis"] = "椰子姿勢",
+	["Chest & Butt"] = "胸臀姿勢",
+	["FOV"] = "視野",
+	["Ferris Wheel"] = "摩天輪",
+	["Start Ferris Wheel"] = "啟動摩天輪",
+	["Target Object Name"] = "目標物件名稱",
+	["FireworkSparkler"] = "煙火仙女棒",
+	["Follow Player"] = "跟隨玩家",
+	["Vertical CFrame"] = "垂直 CFrame",
+	["Wing"] = "翅膀",
+	["1. Select Item"] = "1. 選擇物品",
+	["Tetracubel"] = "四面方塊",
+	["2. Search Range"] = "2. 搜尋範圍",
+	["My Toys"] = "我的玩具",
+
+	["Blackhole Customizer"] = "黑洞自訂",
+	["Enable Custom Image"] = "啟用自訂圖片",
+	["PCLDESP (Server)"] = "PCLDESP（伺服器）",
+	["Smooth Movement"] = "平滑移動",
+	["Smooth Speed"] = "平滑速度",
+	["Show Name"] = "顯示名稱",
+	["Name Distance"] = "名稱距離",
+	["Outline"] = "外框",
+	["Player Icon ESP"] = "玩家圖示透視",
+	["Enable Player Icon ESP"] = "啟用玩家圖示透視",
+	["Show Self"] = "顯示自己",
+
+	["Visible Check"] = "可視檢查",
+	["Whitelist Friends"] = "白名單好友",
+	["Death Aura"] = "死亡光環",
+	["Radius"] = "半徑",
+	["Height"] = "高度",
+	["Force Stop & Cleanup"] = "強制停止並清理",
+	["Banana All"] = "全體香蕉",
+	["Cleanup"] = "清理",
+	["Apply Explosion - Target"] = "套用爆炸 - 目標",
+	["Explosion"] = "爆炸",
+	["Explosion Type"] = "爆炸類型",
+	["BombMissile"] = "炸彈飛彈",
+	["Velocity Prediction"] = "速度預測",
+
+	["Circle"] = "圓形",
+	["Center Mode"] = "中心模式",
+	["Sort Order"] = "排序方式",
+}
+
+-- 動態數值 / 欄位前綴替換
+local PrefixMap = {
+	{ "^stats:%s*", "狀態：" },
+	{ "^Escape Time:%s*", "掙脫時間：" },
+	{ "^Lines:%s*", "行數：" },
+	{ "^Packet Size:%s*", "封包大小：" },
+	{ "^Sending Delay:%s*", "發送延遲：" },
+	{ "^Count Per Burst:%s*", "每次爆發數量：" },
+	{ "^Place ID:%s*", "地圖 ID：" },
+	{ "^Game ID:%s*", "遊戲 ID：" },
+	{ "^Job ID:%s*", "伺服器 Job ID：" },
+	{ "^Creator:%s*", "建立者：" },
+	{ "^Place Version:%s*", "地圖版本：" },
+	{ "^UserID:%s*", "用戶 ID：" },
+	{ "^FPS:%s*", "FPS：" },
+	{ "^Ping:%s*", "延遲：" },
+	{ "^Memory:%s*", "記憶體：" },
+	{ "^Health:%s*", "生命值：" },
+}
+
+-- 詞彙級替換（先處理長詞/複合詞，避免被短詞拆壞）
+local WordMap = {
+	{ "Anti%-AntiKick", "反防禦踢" },
+	{ "AllBlob Kill", "全體巨人擊殺" },
+	{ "GrabKick", "抓取踢出" },
+	{ "NoBlob", "無巨人" },
+	{ "Blobman", "巨人" },
+	{ "Blob", "巨人" },
+	{ "AntiKick", "防禦踢" },
+	{ "Anti%-Kick", "防禦踢" },
+	{ "Anti%-", "防禦" },
+	{ "Anti", "防禦" },
+	{ "Spawn", "用戶" },
+	{ "Sit Now", "立即坐下" },
+	{ "Kick All", "踢出全部" },
+	{ "seconds", "秒" },
+}
+
+local function translateText(text)
+	if type(text) ~= "string" or text == "" then
+		return text
+	end
+
+	if text:match("^https?://") then
+		return text
+	end
+
+	if ExactMap[text] then
+		return ExactMap[text]
+	end
+
+	local result = text
+	for _ = 1, 2 do
+		local prev = result
+		for _, rule in ipairs(PrefixMap) do
+			if result:find(rule[1]) then
+				result = result:gsub(rule[1], rule[2], 1)
+			end
+		end
+		for _, rule in ipairs(WordMap) do
+			result = result:gsub(rule[1], rule[2])
+		end
+		if ExactMap[result] then
+			result = ExactMap[result]
+		end
+		if result == prev then
+			break
+		end
+	end
+
+	return result
+end
+
+local function applyTranslation(obj)
+	if obj:IsA("TextLabel") or obj:IsA("TextButton") then
+		local translated = translateText(obj.Text)
+		if translated ~= obj.Text then
+			obj.Text = translated
+		end
+
+		if not obj:GetAttribute("TranslatedHooked") then
+			obj:SetAttribute("TranslatedHooked", true)
+			obj:GetPropertyChangedSignal("Text"):Connect(function()
+				local newTranslated = translateText(obj.Text)
+				if newTranslated ~= obj.Text then
+					obj.Text = newTranslated
+				end
+			end)
+		end
+	elseif obj:IsA("TextBox") then
+		if obj.PlaceholderText ~= "" then
+			local ph = translateText(obj.PlaceholderText)
+			if ph ~= obj.PlaceholderText then
+				obj.PlaceholderText = ph
+			end
+		end
+		if not obj:IsFocused() then
+			local translated = translateText(obj.Text)
+			if translated ~= obj.Text then
+				obj.Text = translated
+			end
+		end
+	end
+end
+
+local function scanContainer(container)
+	if not container then return end
+	for _, desc in ipairs(container:GetDescendants()) do
+		applyTranslation(desc)
+	end
+	if not container:GetAttribute("TranslateWatcher") then
+		container:SetAttribute("TranslateWatcher", true)
+		container.DescendantAdded:Connect(function(desc)
+			applyTranslation(desc)
+		end)
+	end
+end
+
+-- 3 秒後顯示「翻譯成功」提示
+local function showTranslatedToast()
+	task.delay(3, function()
+		local Players = game:GetService("Players")
+		local CoreGui = game:GetService("CoreGui")
+		local StarterGui = game:GetService("StarterGui")
+		local lp = Players.LocalPlayer
+
+		local parentGui = (lp and lp:FindFirstChildOfClass("PlayerGui")) or CoreGui
+		local old = parentGui:FindFirstChild("NullTranslateToast")
+		if old then old:Destroy() end
+
+		local gui = Instance.new("ScreenGui")
+		gui.Name = "NullTranslateToast"
+		gui.ResetOnSpawn = false
+		gui.IgnoreGuiInset = true
+		gui.DisplayOrder = 999999
+
+		local okParent = pcall(function()
+			gui.Parent = CoreGui
+		end)
+		if not okParent then
+			gui.Parent = parentGui
+		end
+
+		local label = Instance.new("TextLabel")
+		label.Size = UDim2.new(0, 220, 0, 44)
+		label.Position = UDim2.new(0.5, -110, 0.12, 0)
+		label.BackgroundColor3 = Color3.fromRGB(20, 20, 24)
+		label.BackgroundTransparency = 0.1
+		label.TextColor3 = Color3.fromRGB(120, 255, 160)
+		label.Font = Enum.Font.GothamBold
+		label.TextSize = 18
+		label.Text = "翻譯成功"
+		label.Parent = gui
+
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 10)
+		corner.Parent = label
+
+		local stroke = Instance.new("UIStroke")
+		stroke.Color = Color3.fromRGB(120, 255, 160)
+		stroke.Thickness = 1
+		stroke.Parent = label
+
+		task.delay(2.5, function()
+			if gui then gui:Destroy() end
+		end)
+
+		pcall(function()
+			StarterGui:SetCore("SendNotification", {
+				Title = "Project Null 翻譯",
+				Text = "翻譯成功",
+				Duration = 3,
+			})
+		end)
+	end)
+end
+
+showTranslatedToast()
+
+task.spawn(function()
+	local Players = game:GetService("Players")
+	local CoreGui = game:GetService("CoreGui")
+	local localPlayer = Players.LocalPlayer
+	local playerGui = localPlayer and localPlayer:WaitForChild("PlayerGui", 10)
+
+	for _ = 1, 120 do
+		scanContainer(CoreGui)
+		scanContainer(playerGui)
+		task.wait(1)
+	end
+end)
